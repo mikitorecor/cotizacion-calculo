@@ -52,11 +52,11 @@ Abre http://localhost:3000
 2. En **Environment Variables** agrega `GEMINI_API_KEY` con tu clave de Gemini (y marca Production, Preview y Development). Opcional: `GEMINI_MODEL` para forzar un modelo.
 3. Toca **Deploy**. No subas `.env.local` a GitHub.
 
-La función tiene un límite de 45 s de espera a Gemini y el navegador corta a los 70 s, así que nunca se queda colgada. Si Gemini está saturado, la app muestra un aviso para reintentar.
+La función tiene un límite de 50 s de espera a Gemini y el navegador corta a los 70 s, así que nunca se queda colgada. Si todos los modelos están saturados, la app muestra un aviso para reintentar.
 
 ## Modelos
 
-El modelo por defecto es `gemini-3.5-flash-lite`. Si falla por saturación o no está disponible, se intenta con `gemini-flash-latest` y luego `gemini-2.5-flash`. Puedes fijar otro con la variable `GEMINI_MODEL`.
+El modelo principal es `gemini-3.1-flash-lite`. La app consulta dos modelos a la vez (`gemini-3.1-flash-lite`, `gemini-3.5-flash-lite`, `gemini-flash-lite-latest`, `gemini-3.6-flash`, `gemini-flash-latest`), rota entre ellos si uno está saturado o no existe y usa la primera respuesta correcta. Hace hasta 12 intentos con un límite total de 50 segundos. Puedes fijar otro modelo con la variable `GEMINI_MODEL`.
 
 ## Límites conocidos
 

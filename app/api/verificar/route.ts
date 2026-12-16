@@ -4,19 +4,32 @@ import { normalizarExtraccion, verificarDocumento } from "@/lib/verificar";
 export const maxDuration = 120;
 
 /** Modelo pedido. Si Google lo retira o satura, se usan los modelos vigentes. */
-const MODELO_PREFERIDO = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
-const MODELOS_RESERVA = ["gemini-flash-latest", "gemini-2.5-flash"];
+const MODELO_PREFERIDO = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
+const MODELOS_RESERVA = [
+  "gemini-3.5-flash-lite",
+  "gemini-flash-lite-latest",
+  "gemini-3.6-flash",
+  "gemini-flash-latest",
+];
 /** Recuerda el último modelo que funcionó para no repetir el error 404. */
 let modeloActivo: string | null = null;
 
 const ERROR_MODELO_NO_DISPONIBLE = /404|NOT_FOUND|no longer available|not found/i;
 const ERROR_TEMPORAL = /429|RESOURCE_EXHAUSTED|quota|503|UNAVAILABLE|high demand|overloaded|500|INTERNAL/i;
 
-function esperar(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+/** Cuántos modelos se consultan a la vez. */
+const MAX_CONCURRENTES = 2;
+/** Máximo de intentos por clic antes de rendirse. */
+const MAX_INTENTOS = 12;
+const LIMITE_TOTAL_MS = 50_000;
+const ERROR_CLAVE = /API key|PERMISSION_DENIED|UNAUTHENTICATED|401|403/i;
 
-async function generarConGemini(
+/**
+ * Pide el análisis a Gemini probando varios modelos a la vez y rotándolos.
+ * Devuelve la primera respuesta correcta. Si un modelo está saturado (503) o
+ * no existe (404), otro intento con otro modelo sigue en marcha.
+ */
+function generarConGemini(
   ai: GoogleGenAI,
   partes: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }>,
 ): Promise<GenerateContentResponse> {
@@ -25,44 +38,80 @@ async function generarConGemini(
       [modeloActivo, MODELO_PREFERIDO, ...MODELOS_RESERVA].filter((m): m is string => Boolean(m)),
     ),
   ];
-  let ultimoError: unknown;
-  const inicio = Date.now();
-  const LIMITE_MS = 45_000;
 
-  for (const modelo of candidatos) {
-    for (let intento = 1; intento <= 2; intento++) {
-      if (Date.now() - inicio > LIMITE_MS) throw ultimoError;
-      try {
-        const respuesta = await ai.models.generateContent({
-          model: modelo,
-          contents: [{ role: "user", parts: partes }],
-          config: {
-            responseMimeType: "application/json",
-            responseJsonSchema: ESQUEMA,
-            temperature: 0,
-          },
-        });
-        modeloActivo = modelo;
-        return respuesta;
-      } catch (error) {
-        ultimoError = error;
-        const mensaje = error instanceof Error ? error.message : String(error);
+  return new Promise<GenerateContentResponse>((resolve, reject) => {
+    let turno = 0;
+    let activos = 0;
+    let terminado = false;
+    let ultimoError: unknown;
+    const temporizadores: ReturnType<typeof setTimeout>[] = [];
 
-        if (ERROR_MODELO_NO_DISPONIBLE.test(mensaje)) {
-          console.warn(`[api/verificar] Modelo ${modelo} no disponible; probando el siguiente.`);
-          break;
+    const finalizar = () => {
+      terminado = true;
+      temporizadores.forEach(clearTimeout);
+      temporizadores.length = 0;
+    };
+
+    temporizadores.push(
+      setTimeout(() => {
+        if (terminado) return;
+        finalizar();
+        reject(ultimoError ?? new Error("Tiempo de espera agotado al consultar Gemini."));
+      }, LIMITE_TOTAL_MS),
+    );
+
+    /** Lanza intentos mientras haya cupo y queden intentos disponibles. */
+    const bombear = () => {
+      if (terminado) return;
+      if (turno >= MAX_INTENTOS) {
+        if (activos === 0) {
+          finalizar();
+          reject(ultimoError ?? new Error("Ningún modelo de Gemini respondió."));
         }
-        if (ERROR_TEMPORAL.test(mensaje)) {
-          console.warn(`[api/verificar] ${modelo} saturado (intento ${intento}); reintentando.`);
-          if (intento < 2) await esperar(600);
-          continue;
-        }
-        throw error;
+        return;
       }
-    }
-  }
 
-  throw ultimoError;
+      while (activos < MAX_CONCURRENTES && turno < MAX_INTENTOS) {
+        const modelo = candidatos[turno % candidatos.length];
+        turno++;
+        activos++;
+
+        ai.models
+          .generateContent({
+            model: modelo,
+            contents: [{ role: "user", parts: partes }],
+            config: {
+              responseMimeType: "application/json",
+              responseJsonSchema: ESQUEMA,
+              temperature: 0,
+            },
+          })
+          .then((respuesta) => {
+            activos--;
+            if (terminado) return;
+            modeloActivo = modelo;
+            finalizar();
+            resolve(respuesta);
+          })
+          .catch((error: unknown) => {
+            activos--;
+            ultimoError = error;
+            const mensaje = error instanceof Error ? error.message : String(error);
+            console.warn(`[api/verificar] Modelo ${modelo} falló: ${mensaje.slice(0, 120)}`);
+            if (terminado) return;
+            if (ERROR_CLAVE.test(mensaje)) {
+              finalizar();
+              reject(error);
+              return;
+            }
+            // Saturado, no disponible o tiempo agotado: prueba con el siguiente modelo.
+            bombear();
+          });
+      }
+    };
+
+    bombear();
+  });
 }
 const MAX_ARCHIVOS = 15;
 /** Límite total del cuerpo para funcionar también en Vercel (~4.5 MB). */
@@ -190,7 +239,7 @@ export async function POST(request: Request) {
     const ai = new GoogleGenAI({
       apiKey,
       apiVersion: "v1beta",
-      httpOptions: { timeout: 20_000 },
+      httpOptions: { timeout: 25_000 },
     });
     const respuesta = await generarConGemini(ai, [{ text: PROMPT }, ...partesArchivo]);
 
