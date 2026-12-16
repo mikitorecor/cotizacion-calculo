@@ -1,36 +1,58 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Cuadra · Verificador de cotizaciones y facturas
 
-## Getting Started
+Aplicación web sencilla y responsiva (celular y PC) para verificar cotizaciones y facturas de compra en soles (S/). Subes una o varias fotos (JPG/PNG) o PDFs de un mismo pedido y la app revisa, fila por fila y en la suma total, si los importes cuadran.
 
-First, run the development server:
+Hecha con Next.js (App Router), TypeScript y Tailwind CSS. Sin login y sin base de datos.
+
+## Cómo funciona
+
+1. Subes o arrastras una o varias páginas (JPG, PNG o PDF), las ordenas igual que en el papel y tocas **Verificar Cotización**.
+2. En el navegador, las fotos se reducen y convierten a JPEG para pesar menos. El total enviado no debe superar 4 MB.
+3. La ruta `POST /api/verificar` envía los archivos a Google Gemini (`gemini-2.5-flash`, SDK `@google/genai`) con salida estructurada (JSON Schema) para extraer:
+   - `numero_documento` (si aparece)
+   - `items[]`: `item`, `codigo`, `descripcion`, `cantidad`, `precio_unitario`, `importe_declarado`
+   - `subtotal_declarado`, `igv_declarado`, `total_declarado`
+4. La verificación matemática se hace en TypeScript (`lib/verificar.ts`), no con la IA:
+   - **Por fila:** `Math.round(cantidad * precio_unitario * 100) / 100` debe coincidir con `importe_declarado` (tolerancia S/ 0.02).
+   - **Suma total:** suma de todos los `importe_declarado` de todas las páginas contra `total_declarado` (tolerancia S/ 0.02).
+5. La pantalla de resultados muestra:
+   - Banner verde **✅ TODO CUADRA PERFECTO** con el Total Verificado en soles, o
+   - Banner rojo **❌ ERROR DETECTADO** con la diferencia exacta en soles (de más o de menos) y las filas o la suma final que fallan resaltadas en rojo.
+   - Tarjetas de totales y una tabla resumen con todos los ítems extraídos.
+
+## Reglas de extracción
+
+- La cantidad es solo el número principal antes de PAQ/CJA/DPS/SCO/UND, etc. (`"12.0 PAQ X12"` → `12`). No se multiplica por el contenido de la unidad.
+- Se transcriben los importes tal como están impresos. La IA no corrige ni recalcula nada.
+- Los PDFs e imágenes se envían en el orden elegido en la vista previa, como un solo documento continuo.
+
+## Configuración local
+
+```bash
+npm install
+```
+
+Crea `.env.local` (mira `.env.example`):
+
+```bash
+GEMINI_API_KEY=tu_clave_de_gemini
+```
+
+Consigue una clave gratis en https://aistudio.google.com/apikey
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Abre http://localhost:3000
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Despliegue
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Puedes desplegar en Vercel u otro hosting de Next.js. Configura la variable de entorno `GEMINI_API_KEY` en el panel del hosting. No subas `.env.local` a GitHub.
 
-## Learn More
+## Límites conocidos
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Máximo 4 MB por envío (límite del cuerpo de una función serverless en Vercel). Para pedidos muy pesados, sube menos páginas por vez o usa PDFs más livianos.
+- Máximo 15 archivos por envío.
+- La calidad de la extracción depende de que las fotos sean nítidas y muestren la tabla completa. Revisa siempre la tabla de resultados contra tu documento.
+- Los archivos se envían a la API de Gemini para el análisis y no se guardan en el servidor.
