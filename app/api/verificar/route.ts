@@ -21,7 +21,7 @@ const ERROR_TEMPORAL = /429|RESOURCE_EXHAUSTED|quota|503|UNAVAILABLE|high demand
 const MAX_CONCURRENTES = 2;
 /** Máximo de intentos por clic antes de rendirse. */
 const MAX_INTENTOS = 12;
-const LIMITE_TOTAL_MS = 50_000;
+const LIMITE_TOTAL_MS = 60_000;
 const ERROR_CLAVE = /API key|PERMISSION_DENIED|UNAUTHENTICATED|401|403/i;
 
 /**
@@ -239,7 +239,8 @@ export async function POST(request: Request) {
     const ai = new GoogleGenAI({
       apiKey,
       apiVersion: "v1beta",
-      httpOptions: { timeout: 25_000 },
+      // Deja que una respuesta lenta termine; el corte real es LIMITE_TOTAL_MS.
+      httpOptions: { timeout: 45_000 },
     });
     const respuesta = await generarConGemini(ai, [{ text: PROMPT }, ...partesArchivo]);
 
