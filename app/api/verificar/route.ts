@@ -3,9 +3,9 @@ import { normalizarExtraccion, verificarDocumento } from "@/lib/verificar";
 
 export const maxDuration = 120;
 
-/** Modelo pedido. Si Google lo retira para cuentas nuevas, se usan los modelos vigentes. */
-const MODELO_PREFERIDO = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-const MODELOS_RESERVA = ["gemini-3.5-flash-lite", "gemini-flash-latest"];
+/** Modelo pedido. Si Google lo retira o satura, se usan los modelos vigentes. */
+const MODELO_PREFERIDO = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+const MODELOS_RESERVA = ["gemini-flash-latest", "gemini-2.5-flash"];
 /** Recuerda el último modelo que funcionó para no repetir el error 404. */
 let modeloActivo: string | null = null;
 
@@ -27,7 +27,7 @@ async function generarConGemini(
   ];
   let ultimoError: unknown;
   const inicio = Date.now();
-  const LIMITE_MS = 75_000;
+  const LIMITE_MS = 45_000;
 
   for (const modelo of candidatos) {
     for (let intento = 1; intento <= 2; intento++) {
@@ -190,7 +190,7 @@ export async function POST(request: Request) {
     const ai = new GoogleGenAI({
       apiKey,
       apiVersion: "v1beta",
-      httpOptions: { timeout: 35_000 },
+      httpOptions: { timeout: 20_000 },
     });
     const respuesta = await generarConGemini(ai, [{ text: PROMPT }, ...partesArchivo]);
 

@@ -8,7 +8,7 @@ Hecha con Next.js (App Router), TypeScript y Tailwind CSS. Sin login y sin base 
 
 1. Subes o arrastras una o varias páginas (JPG, PNG o PDF), las ordenas igual que en el papel y tocas **Verificar Cotización**.
 2. En el navegador, las fotos se reducen y convierten a JPEG para pesar menos. El total enviado no debe superar 4 MB.
-3. La ruta `POST /api/verificar` envía los archivos a Google Gemini (`gemini-2.5-flash`, SDK `@google/genai`) con salida estructurada (JSON Schema) para extraer:
+3. La ruta `POST /api/verificar` envía los archivos a Google Gemini (SDK `@google/genai`) con salida estructurada (JSON Schema) para extraer:
    - `numero_documento` (si aparece)
    - `items[]`: `item`, `codigo`, `descripcion`, `cantidad`, `precio_unitario`, `importe_declarado`
    - `subtotal_declarado`, `igv_declarado`, `total_declarado`
@@ -46,9 +46,17 @@ npm run dev
 
 Abre http://localhost:3000
 
-## Despliegue
+## Despliegue en Vercel
 
-Puedes desplegar en Vercel u otro hosting de Next.js. Configura la variable de entorno `GEMINI_API_KEY` en el panel del hosting. No subas `.env.local` a GitHub.
+1. Entra a https://vercel.com/new e importa tu repositorio `cotizacion-calculo` de GitHub.
+2. En **Environment Variables** agrega `GEMINI_API_KEY` con tu clave de Gemini (y marca Production, Preview y Development). Opcional: `GEMINI_MODEL` para forzar un modelo.
+3. Toca **Deploy**. No subas `.env.local` a GitHub.
+
+La función tiene un límite de 45 s de espera a Gemini y el navegador corta a los 70 s, así que nunca se queda colgada. Si Gemini está saturado, la app muestra un aviso para reintentar.
+
+## Modelos
+
+El modelo por defecto es `gemini-3.5-flash-lite`. Si falla por saturación o no está disponible, se intenta con `gemini-flash-latest` y luego `gemini-2.5-flash`. Puedes fijar otro con la variable `GEMINI_MODEL`.
 
 ## Límites conocidos
 

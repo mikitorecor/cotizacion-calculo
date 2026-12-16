@@ -176,7 +176,14 @@ export default function Verificador() {
       const form = new FormData();
       archivos.forEach((a) => form.append("archivos", a.file, a.file.name));
 
-      const res = await fetch("/api/verificar", { method: "POST", body: form });
+      const control = new AbortController();
+      const corte = window.setTimeout(() => control.abort(), 70_000);
+      let res: Response;
+      try {
+        res = await fetch("/api/verificar", { method: "POST", body: form, signal: control.signal });
+      } finally {
+        window.clearTimeout(corte);
+      }
       const data = await res.json().catch(() => null);
 
       if (!res.ok || !data?.resultado) {
@@ -192,8 +199,12 @@ export default function Verificador() {
       window.setTimeout(() => {
         resultadosRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
       }, 100);
-    } catch {
-      setError("No se pudo conectar con el servidor. Revisa tu conexión e intenta de nuevo.");
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setError("La verificación tardó demasiado y se canceló. Intenta de nuevo en unos segundos.");
+      } else {
+        setError("No se pudo conectar con el servidor. Revisa tu conexión e intenta de nuevo.");
+      }
     } finally {
       setCargando(false);
     }
